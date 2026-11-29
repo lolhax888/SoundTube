@@ -16,7 +16,7 @@ The app does not ask for a YouTube or SoundCloud account password. The provider 
 
 Search result cache entries expire after five minutes. Listening history entries expire after 30 days, and the UI offers a clear-history action. YouTube video and channel details are scrubbed after 29 days; selected video IDs can remain in mixes and queues, and the app refreshes saved-mix details through YouTube when a mix is started. Other browser data persists until removed in the UI or by clearing the browser's site data. Party state persists on the host until removed or replaced by the host operator. Removing `.local-party-state.json` while the server is stopped resets its stored queue and access code on the next start.
 
-Provider terms can impose stricter retention rules. The project owner reports written SoundCloud permission for local data storage. YouTube's policy explicitly requires non-authorized API data to be refreshed or deleted within 30 days; whether saved user-selected video and channel IDs fall under that requirement remains unresolved. The owner chose to retain those IDs. See [release checklist](../RELEASE-CHECKLIST.md).
+Provider terms can impose stricter retention rules. The project owner reports written SoundCloud permission for local data storage in this app. YouTube's policy requires non-authorized API data to be refreshed or deleted within 30 days; whether saved user-selected video and channel IDs fall under that requirement remains unresolved. Those IDs remain until users remove them or clear browser data.
 
 ## Provider policies
 

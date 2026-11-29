@@ -2,11 +2,9 @@
 
 SoundTube is a browser app for searching YouTube and SoundCloud in one place and building a shared queue. The playback computer runs the official embedded players; guests on the same private network can search, add tracks, skip, and reorder. Listening history, follows, mixes, and recommendations are local to each browser.
 
-## Release status
+## Provider permissions
 
-This public-source copy is prepared separately from the original private installation. SoundCloud's standard API terms prohibit a combined SoundCloud/YouTube playback experience. The project owner reports written SoundCloud permission covering public open-source distribution, self-hosting by other people, combined playback with YouTube, and local data storage. The owner also reports written YouTube permission for the app's video-type suggestions with the same public-distribution and self-hosting scope. Both permissions prohibit **monetization of any kind**. They do not establish authorization for a different product or a materially changed fork. The reported permission letters are not included in this repository. See [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md).
-
-The public copy uses its own browser storage keys and its own server state file. It does not automatically import the private installation's queue, follows, or mixes.
+SoundCloud's standard API terms prohibit a combined SoundCloud/YouTube playback experience. The project owner reports written permission for this app's public source distribution, self-hosting by others, combined playback, and local data storage. The owner also reports written YouTube permission for this app's video-type suggestions and name. Both permissions prohibit **monetization of any kind** and do not establish authorization for a different product or a materially changed fork. The permission letters are not included in this repository. See [provider credentials and permissions](docs/PROVIDERS.md) before enabling either service.
 
 ## What you need
 
@@ -58,7 +56,7 @@ See [Linux installation](docs/INSTALL-LINUX.md) for optional Avahi `.local` nami
 
 ## Security boundaries
 
-The party code is a shared secret. Anyone with it on the trusted LAN can control playback and consume the host's provider API quota. The public copy uses a 16-character random code by default, limits join attempts, requires a party session for provider requests in the built LAN server, and keeps secrets out of Git. It is **not** designed for port forwarding, public hosting, reverse proxies, or untrusted Wi-Fi.
+The party code is a shared secret. Anyone with it on the trusted LAN can control playback and consume the host's provider API quota. SoundTube uses a 16-character random code by default, limits join attempts, requires a party session for provider requests in the built LAN server, and keeps secrets out of Git. It is **not** designed for port forwarding, public hosting, reverse proxies, or untrusted Wi-Fi.
 
 ## License
 

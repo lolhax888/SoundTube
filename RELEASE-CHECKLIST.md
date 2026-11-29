@@ -1,6 +1,6 @@
 # Release checklist
 
-This file records the checks required before making this directory a public GitHub repository.
+This file records the maintainer's review for the initial public release.
 
 - [x] Project owner confirmed written SoundCloud permission for public open-source distribution, self-hosting by other people, combined YouTube playback, and local data storage, with no monetization of any kind.
 - [x] Project owner confirmed that SoundCloud's grant requires no specific wording or attribution. Do not include the private permission letter in the repository without consent. Treat different products and materially changed forks as outside the confirmed scope.
@@ -22,4 +22,4 @@ This file records the checks required before making this directory a public GitH
 - [x] Scan tracked and intended new public files for credentials, and confirm `.env`, party state, backups, and build output are ignored. Rotate any key that was ever committed or shared publicly.
 - [x] Publish source only for the initial repository. Users build locally with `npm ci` and `npm run build`; no prebuilt archive is needed.
 
-The source folder must remain separate from the private installation. Do not copy `.env`, `.local-party-state.json`, local backups, built output, or old zip archives into a public repository.
+Never commit `.env`, `.local-party-state.json`, local backups, built output, or release archives.
