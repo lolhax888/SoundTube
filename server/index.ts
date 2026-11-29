@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { addPartyListener, cancelJoinRequest, claimPartyHost, getJoinRequestStatus, getPartySession, getPartyState, joinParty, mutateParty, partyAccessCode, requestPartyJoin, resolveJoinRequest, type PartyItem, type PartyMutation } from './party.js'
 import { getYouTubeQuotaStatus, markYouTubeSearchAvailable, markYouTubeSearchExhausted, recordYouTubeSearch } from './youtube-quota.js'
+import { getUpdateStatus, startUpdate } from './updates.js'
 
 type Provider = 'youtube' | 'soundcloud'
 type MediaItem = {
@@ -27,7 +28,7 @@ type ProviderResult = { items: MediaItem[]; mode: 'live' | 'demo'; error?: strin
 const port = Number(process.env.PORT ?? 4174)
 const host = process.env.HOST ?? '127.0.0.1'
 const serveStatic = process.env.APP_SERVE_STATIC === '1'
-const distPath = path.resolve(process.cwd(), 'dist')
+const distPath = path.resolve(process.env.APP_STATIC_DIR ?? path.resolve(process.cwd(), 'dist'))
 const MAX_YOUTUBE_FOLLOWED_CREATORS = 100
 const MAX_SOUNDCLOUD_FOLLOWED_CREATORS = 200
 
@@ -587,6 +588,19 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/health') {
     return sendJson(res, 200, { ok: true, providers: { youtube: Boolean(process.env.YOUTUBE_API_KEY), soundcloud: Boolean(process.env.SOUNDCLOUD_CLIENT_ID && process.env.SOUNDCLOUD_CLIENT_SECRET) } })
+  }
+  if (url.pathname === '/api/update/status' || url.pathname === '/api/update/install') {
+    const session = getPartySession(req.headers['x-party-token'] as string | undefined)
+    const address = req.socket.remoteAddress
+    const sameMachine = address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1' || address === req.socket.localAddress
+    if (!session || session.role !== 'host' || !sameMachine) return sendJson(res, 403, { error: 'Only the playback PC host can manage updates.' })
+    if (req.method === 'GET' && url.pathname === '/api/update/status') {
+      return sendJson(res, 200, await getUpdateStatus(url.searchParams.get('refresh') === '1'))
+    }
+    if (req.method === 'POST' && url.pathname === '/api/update/install') {
+      try { return sendJson(res, 202, await startUpdate()) }
+      catch (error) { return sendJson(res, 400, { error: error instanceof Error ? error.message : 'Could not start the update.' }) }
+    }
   }
   if (req.method === 'GET' && url.pathname === '/api/youtube/quota') {
     return sendJson(res, 200, await getYouTubeQuotaStatus())

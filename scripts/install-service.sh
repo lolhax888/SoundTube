@@ -12,7 +12,8 @@ fi
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 node_bin=$(command -v node || true)
-if [[ ! $node_bin = /* ]] || [[ ! -f $project_dir/package.json ]]; then
+npm_bin=$(command -v npm || true)
+if [[ ! $node_bin = /* || ! $npm_bin = /* ]] || [[ ! -f $project_dir/package.json ]]; then
   printf '%s\n' 'Could not find Node.js or the SoundTube project directory.' >&2
   exit 1
 fi
@@ -25,7 +26,7 @@ fi
 # Unit files have their own quoting and variable syntax. Accept spaces, but
 # reject special path characters rather than generating an ambiguous unit.
 for unsafe in '$' '%' '"' '\' $'\n' $'\r'; do
-  if [[ $project_dir$node_bin == *"$unsafe"* ]]; then
+  if [[ $project_dir$node_bin$npm_bin == *"$unsafe"* ]]; then
     printf '%s\n' 'Move SoundTube to a path without $, %, quotes, backslashes, or line breaks, then retry.' >&2
     exit 1
   fi
@@ -61,7 +62,9 @@ WorkingDirectory="$project_dir"
 Environment=HOST=0.0.0.0
 Environment=PORT=5173
 Environment=APP_SERVE_STATIC=1
-ExecStart="$node_bin" "$project_dir/dist-server/index.js"
+Environment=SOUNDTUBE_NODE_BIN="$node_bin"
+Environment=SOUNDTUBE_NPM_BIN="$npm_bin"
+ExecStart="/bin/bash" "$project_dir/scripts/run-lan.sh"
 Restart=on-failure
 RestartSec=3
 UMask=0077

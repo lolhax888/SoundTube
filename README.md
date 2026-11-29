@@ -31,9 +31,12 @@ For development, `npm run dev` serves the UI on loopback at port 5173 and the AP
 
 See [Linux installation](docs/INSTALL-LINUX.md) for an optional `.local` address, a boot service, and opening the playback browser at login. Read [provider credentials](docs/PROVIDERS.md) and [privacy and data](docs/PRIVACY.md) before sharing access.
 
+For updates, see the [Linux update instructions](docs/INSTALL-LINUX.md#updating). Maintainers should read [publishing a release](docs/RELEASING.md) before tagging a new version.
+
 ## Core behavior
 
 - Search selected platforms only when you submit; results are grouped by platform and can be paged.
+- The playback PC checks GitHub for published releases when the host opens SoundTube. A host-only notice offers one-click updates; manual and systemd starts use the same launcher. Updates keep the original install folder, credentials, and local server data.
 - See an estimate of remaining YouTube search calls and the time until the daily Pacific Time reset. The app counts its own attempts; Google Cloud Console has exact project usage.
 - Play eligible items in the official YouTube or SoundCloud embeds. Before opening a YouTube player, the app checks its current embed and Made for Kids status. It skips and hides videos that cannot be played here. A YouTube API key is required for this check.
 - Automatic YouTube playback waits until more than half of the host player is visible. If a guest changes the track while the host has scrolled away or switched tabs, the host can return to the player to start it.
@@ -53,6 +56,7 @@ See [Linux installation](docs/INSTALL-LINUX.md) for an optional `.local` address
 | `src/storage.ts` | Browser storage and short-lived search cache |
 | `scripts/setup-local-name.sh` | Configure Avahi to advertise a `.local` name |
 | `scripts/install-service.sh` | Build and install the optional systemd server service |
+| `scripts/run-lan.sh` | Launch the active version and restart after a host-approved update |
 | `scripts/open-host.sh` | Wait for the server and open the host browser at desktop login |
 
 ## Security boundaries

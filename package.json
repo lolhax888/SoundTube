@@ -1,7 +1,7 @@
 {
   "name": "soundtube",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "npm run build:server && concurrently -k \"node dist-server/index.js\" \"vite --host 127.0.0.1\"",
     "dev:lan": "npm run build:server && HOST=0.0.0.0 concurrently -k \"node dist-server/index.js\" \"vite --host 0.0.0.0\"",
-    "start:lan": "HOST=0.0.0.0 PORT=5173 APP_SERVE_STATIC=1 node dist-server/index.js",
+    "start:lan": "bash scripts/run-lan.sh",
     "build": "tsc -b && tsc -p tsconfig.server.json && vite build",
     "build:server": "tsc -p tsconfig.server.json",
     "test": "npm run build:server && node --test tests/*.test.mjs"

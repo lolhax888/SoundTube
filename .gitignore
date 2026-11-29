@@ -7,6 +7,7 @@ dist-server/
 !.env.example
 .local-party-state.json
 .local-youtube-quota.json
+.local-updates/
 soundtube-backup-*.json
 *.zip
 *.tar

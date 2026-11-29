@@ -9,9 +9,11 @@ import { itemKey } from './media'
 import { CURRENT_ITEM_KEY, DISCOVERY_LIBRARY_KEY, FOLLOWED_CHANNELS_KEY, FOLLOWED_SOUNDCLOUD_CREATORS_KEY, FOLLOWING_CACHE_KEY, FOLLOWING_PREFERENCES_KEY, HISTORY_KEY, HISTORY_TTL, HIDDEN_VIDEOS_KEY, QUEUE_KEY, RECOMMENDATION_FEEDBACK_KEY, SAVED_MIXES_KEY, SEARCH_CACHE_KEY, SEARCH_CACHE_TTL, SEARCH_PROVIDERS_KEY, SOUNDCLOUD_FOLLOWING_CACHE_KEY, loadCurrentItem, loadDiscoveryLibrary, loadHistory, loadRecommendationFeedback, loadSearchProviders, readJson, searchCacheKey, writeSearchCache, isMediaItem, isRecord, sanitizeStoredMetadata } from './storage'
 import type { CreatorFeed, FollowedChannel, FollowedSoundCloudCreator, FollowingCache, HiddenVideo, LibraryCreator, ListeningSuggestion, PlayedItem, SavedMix, SearchCache, SoundCloudFollowingCache } from './models'
 import { apiFetch, cancelJoinRequest, claimPartyHost as requestHostClaim, getJoinRequestStatus, joinParty as requestPartyJoin, mutateParty as requestPartyMutation, partyEvents, requestPartyJoin as submitJoinRequest, resolveJoinRequest, resumeParty as requestPartyResume, savePartySessionToken, savedPartyCode, type JoinRequestSummary, type PartyRole, type PartyState, type PartyMutation } from './party'
+import { version as appVersion } from '../package.json'
 
 const FOLLOWING_FEED_PAGE_SIZE = 50
 type YouTubeQuotaStatus = { configured: boolean; searchCallsByApp: number; searchDailyLimit: number; estimatedSearchesLeft: number; searchExhausted: boolean; resetAt: number }
+type UpdateStatus = { currentVersion: string; latestVersion: string | null; releaseUrl: string | null; releaseNotes: string; available: boolean; checkError: string; launcherReady: boolean; progress: { phase: 'idle' | 'downloading' | 'building' | 'restarting' | 'failed'; message: string; targetVersion?: string; updatedAt: number } }
 const YOUTUBE_FOLLOW_LIMIT = 100
 const SOUNDCLOUD_FOLLOW_LIMIT = 200
 // The Data API does not expose a Shorts flag. Use the user's preferred
@@ -160,6 +162,11 @@ export default function App() {
   const [activeFilter, setActiveFilter] = useState<'all' | Provider>('all')
   const [health, setHealth] = useState<{ youtube: boolean; soundcloud: boolean } | null>(null)
   const [youtubeQuota, setYoutubeQuota] = useState<YouTubeQuotaStatus | null>(null)
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null)
+  const [updateError, setUpdateError] = useState('')
+  const [updateNotice, setUpdateNotice] = useState('')
+  const [updateBusy, setUpdateBusy] = useState(false)
+  const [dismissedUpdate, setDismissedUpdate] = useState(() => sessionStorage.getItem('soundtube-dismissed-update') ?? '')
   const [partyCodeInput, setPartyCodeInput] = useState(savedPartyCode)
   const [partyToken, setPartyToken] = useState('')
   const [partyRole, setPartyRole] = useState<PartyRole | null>(null)
@@ -339,6 +346,59 @@ export default function App() {
     const timer = window.setInterval(() => { void refresh() }, 15_000)
     return () => { active = false; window.clearInterval(timer) }
   }, [partyToken])
+  useEffect(() => {
+    if (partyRole !== 'host' || !partyToken) return
+    let active = true
+    const refresh = async () => {
+      try {
+        const response = await apiFetch('/api/update/status')
+        if (!response.ok) return
+        const data = await response.json() as UpdateStatus
+        if (!active) return
+        const requested = sessionStorage.getItem('soundtube-update-target')
+        if (requested && requested === data.currentVersion) {
+          sessionStorage.removeItem('soundtube-update-target')
+          window.location.reload()
+          return
+        }
+        setUpdateStatus(data)
+      } catch { /* Keep the last status while the server restarts. */ }
+    }
+    void refresh()
+    const timer = window.setInterval(() => { void refresh() }, 10_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [partyRole, partyToken])
+  const installUpdate = async () => {
+    if (!updateStatus?.available || !updateStatus.latestVersion) return
+    if (!window.confirm(`Install SoundTube ${updateStatus.latestVersion}? Playback will pause while the host builds and restarts the update.`)) return
+    setUpdateBusy(true)
+    setUpdateError('')
+    try {
+      const response = await apiFetch('/api/update/install', { method: 'POST' })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error ?? 'Could not start the update.')
+      sessionStorage.setItem('soundtube-update-target', data.targetVersion)
+      setUpdateStatus((current) => current ? { ...current, progress: { phase: 'downloading', message: `Downloading ${data.targetVersion}…`, targetVersion: data.targetVersion, updatedAt: Date.now() } } : current)
+    } catch (error) {
+      setUpdateError(error instanceof Error ? error.message : 'Could not start the update.')
+    } finally { setUpdateBusy(false) }
+  }
+  const checkForUpdates = async () => {
+    setUpdateError('')
+    setUpdateNotice('')
+    setDismissedUpdate('')
+    sessionStorage.removeItem('soundtube-dismissed-update')
+    try {
+      const response = await apiFetch('/api/update/status?refresh=1')
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error ?? 'Could not check for updates.')
+      setUpdateStatus(data as UpdateStatus)
+      if (data.checkError) setUpdateError(data.checkError)
+      else if (!data.available) setUpdateNotice('SoundTube is up to date.')
+    } catch (error) {
+      setUpdateError(error instanceof Error ? error.message : 'Could not check for updates.')
+    }
+  }
   useEffect(() => {
     creatorSeq.current += 1
     setCreatorFeed(null)
@@ -1094,13 +1154,18 @@ export default function App() {
       <div className="side-label">YOUR PLATFORMS</div>
       <div className="platform-connection"><span className="platform-dot youtube-dot" /><span>YouTube</span><span className={`connection ${health?.youtube ? 'connected' : ''}`} title={health?.youtube ? 'API key configured' : 'Demo mode'} /></div>
       <div className="platform-connection"><span className="platform-dot sc-dot" /><span>SoundCloud</span><span className={`connection ${health?.soundcloud ? 'connected' : ''}`} title={health?.soundcloud ? 'API credentials configured' : 'Demo mode'} /></div>
-      <div className="sidebar-bottom"><div className="privacy-mark"><span className="privacy-orbit"><i /></span><div><b>Your listening data</b><span>History and follows stay in this browser</span></div></div><div className="version-label">SOUNDTUBE <span>•</span> v0.1</div></div>
+      <div className="sidebar-bottom"><div className="privacy-mark"><span className="privacy-orbit"><i /></span><div><b>Your listening data</b><span>History and follows stay in this browser</span></div></div>{partyRole === 'host' && <button className="check-updates-button" type="button" onClick={() => void checkForUpdates()}>Check for updates</button>}<div className="version-label">SOUNDTUBE <span>•</span> {updateStatus?.currentVersion ?? `v${appVersion}`}</div></div>
     </aside>
 
     <main id="top" className="main-area">
       <header className="topbar"><div className="breadcrumb">YOUR LISTENING SPACE <span>/</span> <b>{activeView === 'following' ? 'FOLLOWING' : activeView === 'for-you' ? 'FOR YOU' : 'DISCOVER'}</b></div><div className="topbar-right">{partyRole ? <span className={`party-status ${partyOnline ? 'online' : 'offline'}`}>{partyRole.toUpperCase()} · {partyOnline ? 'CONNECTED' : 'RECONNECTING'}</span> : <button className="party-join-button" onClick={() => { setPartyJoinOpen(true); setPartyError('') }}>Join party</button>}{partyRole === 'host' && partyAccessCode && <span className="party-code" title="Share this code with guests">CODE <b>{partyAccessCode}</b></span>}<span className="local-badge"><span /> {partyRole ? 'LOCAL NETWORK' : 'LOCAL ONLY'}</span><button className="avatar" aria-label="Local profile">Y</button></div></header>
       {partyRole && (!partyOnline || partyActionError || (partyRole === 'guest' && !partyHostConnected)) && <div className="party-connection-banner" role="status">{!partyOnline ? 'Connection lost. Reconnecting to the shared queue…' : partyRole === 'guest' && !partyHostConnected ? 'The host browser is disconnected. Queue changes are saved, but playback will resume when the host opens the app.' : ''}{partyActionError && <span>Party issue: {partyActionError}</span>}{partyRole === 'guest' && !partyOnline && <button type="button" onClick={() => { setPartyJoinOpen(true); setPartyError('') }}>Enter a new code</button>}</div>}
       {!partyRole && partyError && !partyJoinOpen && <div className="party-connection-banner" role="status">Could not connect to the party: {partyError} <button type="button" onClick={() => setPartyJoinOpen(true)}>Enter code</button></div>}
+      {partyRole === 'host' && updateStatus?.available && updateStatus.latestVersion !== dismissedUpdate && <div className="update-banner" role="status"><div><b>SoundTube {updateStatus.latestVersion} is available</b><span>Current version: {updateStatus.currentVersion}. Your credentials and local server data stay in this installation.</span>{updateStatus.releaseUrl && <a href={updateStatus.releaseUrl} target="_blank" rel="noreferrer">Release details</a>}{!updateStatus.launcherReady && <a href="https://github.com/lolhax888/SoundTube/blob/main/docs/INSTALL-LINUX.md#updating" target="_blank" rel="noreferrer">Set up the update launcher</a>}</div><div className="update-banner-actions"><button type="button" onClick={() => { const version = updateStatus.latestVersion ?? ''; sessionStorage.setItem('soundtube-dismissed-update', version); setDismissedUpdate(version) }}>Later</button><button type="button" onClick={() => void installUpdate()} disabled={updateBusy || !updateStatus.launcherReady || updateStatus.progress.phase === 'downloading' || updateStatus.progress.phase === 'building' || updateStatus.progress.phase === 'restarting'}>{updateBusy ? 'Starting…' : updateStatus.launcherReady ? 'Update now' : 'Use the updated launcher'}</button></div></div>}
+      {partyRole === 'host' && updateStatus && updateStatus.progress.phase !== 'idle' && <div className="update-progress" role="status">{updateStatus.progress.message}</div>}
+      {partyRole === 'host' && updateStatus?.progress.phase === 'idle' && updateStatus.progress.message.startsWith('Updated to ') && Date.now() - updateStatus.progress.updatedAt < 60 * 60 * 1000 && <div className="update-progress" role="status">{updateStatus.progress.message}</div>}
+      {partyRole === 'host' && updateError && <div className="update-progress" role="alert">{updateError}</div>}
+      {partyRole === 'host' && updateNotice && <div className="update-progress" role="status">{updateNotice}</div>}
       {partyRole === 'guest' && current && <button className="guest-mobile-now" type="button" onClick={() => setGuestMobileSection('queue')}><img src={current.thumbnail} alt="" /><span><small>PLAYING ON HOST</small><b>{current.title}</b><em>{current.creator}</em></span><span aria-hidden="true">Queue →</span></button>}
       {partyJoinOpen && <div className="party-modal-backdrop" role="presentation"><form className="party-join-modal" onSubmit={(event) => { event.preventDefault(); void connectToParty() }}><button className="party-modal-close" type="button" aria-label="Close" onClick={closePartyJoin}>×</button><span className="eyebrow">SHARED LISTENING SESSION</span><h2>Join the party</h2><p>Enter the code shown on the playback computer, or ask the host to approve you.</p><label htmlFor="party-access-code">Party code</label><input id="party-access-code" value={partyCodeInput} onChange={(event) => setPartyCodeInput(event.target.value.toUpperCase())} minLength={12} maxLength={32} autoComplete="off" required /><button className="load-more" type="submit" disabled={partyBusy || partyCodeInput.trim().length < 12}>Join with code</button><div className="party-join-divider">OR ASK THE HOST</div><label htmlFor="party-guest-name">Your name (shown to the host)</label><input id="party-guest-name" value={joinRequestName} onChange={(event) => setJoinRequestName(event.target.value)} maxLength={32} autoComplete="name" placeholder="Your name" disabled={Boolean(joinRequestToken)} /><button className="party-request-button" type="button" disabled={partyBusy || Boolean(joinRequestToken) || joinRequestName.trim().length < 2} onClick={() => void askToJoin()}>{joinRequestToken ? 'Waiting for host approval…' : partyBusy ? 'Sending request…' : 'Request to join'}</button>{joinRequestToken && <button className="party-cancel-request" type="button" onClick={() => { void cancelJoinRequest(joinRequestToken); setJoinRequestToken(''); setPartyError('') }}>Cancel request</button>}{partyError && <span className="party-error" role="status">{partyError}</span>}</form></div>}
       {partyRole === 'host' && pendingJoinRequests.length > 0 && <div className="party-modal-backdrop"><section className="party-join-modal party-approval-modal" role="dialog" aria-modal="true" aria-label="Join requests"><span className="eyebrow">PARTY ACCESS</span><h2>Join requests</h2><p>Only approve requests you expect. Names are self-entered, and approved guests can control playback and the queue.</p><div className="party-request-list">{pendingJoinRequests.map((request) => <div className="party-request-row" key={request.id}><span>{request.name}</span><div><button type="button" disabled={joinDecisionBusy !== null} onClick={() => void decideJoinRequest(request.id, false)}>Decline</button><button type="button" disabled={joinDecisionBusy !== null} onClick={() => void decideJoinRequest(request.id, true)}>Approve</button></div></div>)}</div>{partyActionError && <span className="party-error" role="status">{partyActionError}</span>}</section></div>}

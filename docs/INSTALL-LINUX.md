@@ -99,7 +99,9 @@ WorkingDirectory="/absolute/path/to/soundtube"
 Environment=HOST=0.0.0.0
 Environment=PORT=5173
 Environment=APP_SERVE_STATIC=1
-ExecStart="/absolute/path/to/node" "/absolute/path/to/soundtube/dist-server/index.js"
+Environment=SOUNDTUBE_NODE_BIN="/absolute/path/to/node"
+Environment=SOUNDTUBE_NPM_BIN="/absolute/path/to/npm"
+ExecStart="/bin/bash" "/absolute/path/to/soundtube/scripts/run-lan.sh"
 Restart=on-failure
 RestartSec=3
 UMask=0077
@@ -108,7 +110,7 @@ UMask=0077
 WantedBy=multi-user.target
 ```
 
-`WorkingDirectory` points to the folder containing `.env`, `dist`, and `dist-server`. `ExecStart` runs the built server, and the `Environment` lines make it listen on the LAN at port 5173. `Restart=on-failure` restarts it after a crash. `WantedBy=multi-user.target` enables boot startup. The `.env` credentials remain in your project folder; the unit file does not contain them. If you prefer to write the unit manually, replace every placeholder above, save it as `/etc/systemd/system/soundtube.service`, then run `sudo systemctl daemon-reload` and `sudo systemctl enable --now soundtube.service`.
+`WorkingDirectory` points to the original installation folder containing `.env` and local server data. `ExecStart` runs the update-aware launcher, which starts the active version. `SOUNDTUBE_NODE_BIN` and `SOUNDTUBE_NPM_BIN` point to the installed Node.js and npm binaries. `Restart=on-failure` restarts the launcher after a crash; the launcher handles a normal update restart itself. `WantedBy=multi-user.target` enables boot startup. The `.env` credentials remain in your project folder; the unit file does not contain them. If you prefer to write the unit manually, replace every placeholder above, save it as `/etc/systemd/system/soundtube.service`, then run `sudo systemctl daemon-reload` and `sudo systemctl enable --now soundtube.service`.
 
 Check the service and its logs with:
 
@@ -131,7 +133,23 @@ Replace the path with the output of `pwd -P` from your SoundTube folder plus `/s
 
 ## Updating
 
-For a manual install, stop the server, update the source, run `npm ci` and `npm run build`, then start it again. For a service install, update the source, run `npm ci`, and rerun `bash scripts/install-service.sh`; it rebuilds and restarts the service. Keep your existing `.env` and `.local-party-state.json` private. Back them up before replacing a machine or directory.
+After you install a version with the update-aware launcher, the host browser checks for a newer **published GitHub release** when it opens. Use **Check for updates** in the host sidebar to check again. When one is available, read its release details and choose **Update now**. SoundTube downloads and builds that release in `.local-updates/`, switches to it only after a successful build, and restarts. Playback pauses during the restart. If the new server immediately fails to start, the launcher restores the previous version. Guests cannot start updates. GitHub must be reachable from the playback PC, and `tar` must be installed.
+
+The original installation folder stays in place. Its `.env`, party state, quota count, and browser data are **not copied into each release folder**. Keep starting SoundTube from the original folder, whether with `npm run start:lan` or the systemd service. Do not start it from inside `.local-updates/releases/`.
+
+**One-time move from an older ZIP install:** stop the manually running server. Extract a new SoundTube ZIP beside your existing folder, then copy the extracted project's files **into your existing SoundTube folder**, replacing code files but keeping the existing folder and its hidden `.env` and `.local-*.json` files. The following example uses placeholder paths; both folders must contain `package.json`:
+
+```sh
+cp -a -- /path/to/new-extracted-folder/. /path/to/current-soundtube-folder/
+cd /path/to/current-soundtube-folder
+npm ci
+npm run build
+npm run start:lan
+```
+
+Do not delete the old folder or run `cp .env.example .env` again. If you use the systemd service, rerun `bash scripts/install-service.sh` once from that original folder instead of `npm run start:lan`. Back up `.env` and `.local-party-state.json` before this one-time migration.
+
+If GitHub has no published release yet, the update check reports that fact and no update is offered. Release tags must match the version in `package.json` (for example, `v0.2.0`). Before the first managed update, a manual fallback is to stop SoundTube, update the source in its original folder, run `npm ci` and `npm run build`, and start it again. After a managed update, the launcher uses the version selected in `.local-updates/active`; changing the original source alone will not change the running version.
 
 ## Common problems
 
