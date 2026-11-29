@@ -4,4 +4,4 @@ SoundTube is intended for a trusted private LAN. Do not forward its port to the 
 
 Keep `.env` private. Use your own provider credentials and restrict the YouTube API key in Google Cloud where possible. If credentials are exposed, rotate them with the provider. The application writes shared party state to `.local-party-state.json` beside the server; protect that file and the working directory from other local users.
 
-To report a security issue, contact the repository maintainer privately through a channel listed on the repository profile. Do not post active credentials or exploit details in a public issue.
+To report a security issue, contact the maintainer privately using a contact method on their GitHub profile. If no private contact method is available, open an issue without sensitive details and ask for a private way to share them. Do not post active credentials or exploit details publicly.

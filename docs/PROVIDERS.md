@@ -21,7 +21,7 @@ The owner also reports written permission to use the name **SoundTube** for this
 ## SoundCloud
 
 1. Read the [SoundCloud API terms](https://developers.soundcloud.com/docs/api/terms-of-use) and [app registration guide](https://developers.soundcloud.com/docs/api/register-app).
-2. Register **your own** application and obtain its client ID and secret. SoundCloud controls registration eligibility and API access; this repository does not provide credentials.
+2. Get a [SoundCloud Artist Pro subscription](https://developers.soundcloud.com/docs/api/register-app) if you do not already have one. SoundCloud currently requires it to register an API app. Register **your own** application and obtain its client ID and secret. SoundCloud controls API access; this repository does not provide credentials.
 3. Make sure your use is authorized, including any written exception needed for combined playback. The project owner's reported permission covers public open-source distribution, **other people self-hosting this app**, combined playback with YouTube, and local data storage, but forbids **all monetization**. This does not establish authorization for a different product or a materially changed fork. Each self-hosted installation still needs SoundCloud to grant its own API credentials.
 4. Set `SOUNDCLOUD_CLIENT_ID=...` and `SOUNDCLOUD_CLIENT_SECRET=...` in `.env`.
 

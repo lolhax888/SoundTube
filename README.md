@@ -10,7 +10,7 @@ SoundCloud's standard API terms prohibit a combined SoundCloud/YouTube playback 
 
 - Linux, Node.js 20 or newer, and npm.
 - A YouTube Data API v3 key for live YouTube search.
-- SoundCloud application credentials **and appropriate authorization** for the way this app uses SoundCloud.
+- A SoundCloud Artist Pro subscription to register an app, application credentials, **and appropriate authorization** for the way this app uses SoundCloud.
 - A modern browser on the playback computer. Guests use any browser on the same trusted LAN.
 
 Without provider credentials, that provider shows labeled sample results. These samples are for UI evaluation. YouTube samples cannot play without an API key because the required pre-play status check cannot run.
@@ -29,7 +29,7 @@ Open `http://127.0.0.1:5173/` on the playback computer. It automatically claims 
 
 For development, `npm run dev` serves the UI on loopback at port 5173 and the API at port 4174. `npm run dev:lan` exposes the development server to the LAN; use the built `start:lan` command for normal use.
 
-See [Linux installation](docs/INSTALL-LINUX.md) for optional Avahi `.local` naming, a boot service, and host-browser startup; see [provider credentials](docs/PROVIDERS.md) and [privacy and data](docs/PRIVACY.md) before sharing access.
+See [Linux installation](docs/INSTALL-LINUX.md) for an optional `.local` address, a boot service, and opening the playback browser at login. Read [provider credentials](docs/PROVIDERS.md) and [privacy and data](docs/PRIVACY.md) before sharing access.
 
 ## Core behavior
 
