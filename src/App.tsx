@@ -8,7 +8,7 @@ import { Icon, ProviderCredits, ProviderMark } from './components/Icons'
 import { itemKey } from './media'
 import { CURRENT_ITEM_KEY, DISCOVERY_LIBRARY_KEY, FOLLOWED_CHANNELS_KEY, FOLLOWED_SOUNDCLOUD_CREATORS_KEY, FOLLOWING_CACHE_KEY, FOLLOWING_PREFERENCES_KEY, HISTORY_KEY, HISTORY_TTL, HIDDEN_VIDEOS_KEY, QUEUE_KEY, RECOMMENDATION_FEEDBACK_KEY, SAVED_MIXES_KEY, SEARCH_CACHE_KEY, SEARCH_CACHE_TTL, SEARCH_PROVIDERS_KEY, SOUNDCLOUD_FOLLOWING_CACHE_KEY, loadCurrentItem, loadDiscoveryLibrary, loadHistory, loadRecommendationFeedback, loadSearchProviders, readJson, searchCacheKey, writeSearchCache, isMediaItem, isRecord, sanitizeStoredMetadata } from './storage'
 import type { CreatorFeed, FollowedChannel, FollowedSoundCloudCreator, FollowingCache, HiddenVideo, LibraryCreator, ListeningSuggestion, PlayedItem, SavedMix, SearchCache, SoundCloudFollowingCache } from './models'
-import { apiFetch, claimPartyHost as requestHostClaim, joinParty as requestPartyJoin, mutateParty as requestPartyMutation, partyEvents, savedPartyCode, type PartyRole, type PartyState, type PartyMutation } from './party'
+import { apiFetch, cancelJoinRequest, claimPartyHost as requestHostClaim, getJoinRequestStatus, joinParty as requestPartyJoin, mutateParty as requestPartyMutation, partyEvents, requestPartyJoin as submitJoinRequest, resolveJoinRequest, resumeParty as requestPartyResume, savePartySessionToken, savedPartyCode, type JoinRequestSummary, type PartyRole, type PartyState, type PartyMutation } from './party'
 
 const FOLLOWING_FEED_PAGE_SIZE = 50
 const YOUTUBE_FOLLOW_LIMIT = 100
@@ -168,6 +168,10 @@ export default function App() {
   const [partyAccessCode, setPartyAccessCode] = useState('')
   const [partyHostConnected, setPartyHostConnected] = useState(false)
   const [partyActionError, setPartyActionError] = useState('')
+  const [joinRequestName, setJoinRequestName] = useState('')
+  const [joinRequestToken, setJoinRequestToken] = useState('')
+  const [pendingJoinRequests, setPendingJoinRequests] = useState<JoinRequestSummary[]>([])
+  const [joinDecisionBusy, setJoinDecisionBusy] = useState<string | null>(null)
   const [guestMobileSection, setGuestMobileSection] = useState<'browse' | 'queue'>('browse')
   const [draggedQueueKey, setDraggedQueueKey] = useState<string | null>(null)
   const [dragOverQueue, setDragOverQueue] = useState<{ key: string; position: 'before' | 'after' } | null>(null)
@@ -600,6 +604,7 @@ export default function App() {
     setQueue(snapshot.queue)
     setCurrent(snapshot.current)
     setPartyHostConnected(snapshot.hostConnected)
+    setPendingJoinRequests(role === 'host' ? snapshot.joinRequests ?? [] : [])
     if (role === 'host' && changedCurrent) setAutoplayCurrent(Boolean(snapshot.current))
     setPartyOnline(true)
   }
@@ -621,6 +626,7 @@ export default function App() {
     setPartyError('')
     try {
       const result = await requestPartyJoin(code)
+      if (joinRequestToken) { void cancelJoinRequest(joinRequestToken); setJoinRequestToken('') }
       setPartyToken(result.token)
       setPartyRole(result.role)
       if (result.role === 'host') setPartyAccessCode(code.trim().toUpperCase())
@@ -635,6 +641,62 @@ export default function App() {
       setPartyError(error instanceof Error ? error.message : 'Could not join the party.')
     } finally { setPartyBusy(false) }
   }
+  const askToJoin = async () => {
+    setPartyBusy(true)
+    setPartyError('')
+    try {
+      const result = await submitJoinRequest(joinRequestName)
+      setJoinRequestToken(result.requestToken)
+    } catch (error) {
+      setPartyError(error instanceof Error ? error.message : 'Could not request access.')
+    } finally { setPartyBusy(false) }
+  }
+  const closePartyJoin = () => {
+    if (joinRequestToken) { void cancelJoinRequest(joinRequestToken); setJoinRequestToken('') }
+    setPartyJoinOpen(false)
+  }
+  const decideJoinRequest = async (id: string, approve: boolean) => {
+    if (!partyToken) return
+    setJoinDecisionBusy(id)
+    setPartyActionError('')
+    try { await resolveJoinRequest(partyToken, id, approve) }
+    catch (error) { setPartyActionError(error instanceof Error ? error.message : 'Could not decide join request.') }
+    finally { setJoinDecisionBusy(null) }
+  }
+  useEffect(() => {
+    if (!joinRequestToken) return
+    let cancelled = false
+    let timer: number | undefined
+    const check = async () => {
+      try {
+        const result = await getJoinRequestStatus(joinRequestToken)
+        if (cancelled) return
+        if (result.status === 'approved' && result.token && result.state) {
+          savePartySessionToken(result.token)
+          setPartyToken(result.token)
+          setPartyRole('guest')
+          applyPartySnapshot(result.state, 'guest')
+          setPartyJoinOpen(false)
+          setPartyError('')
+          setJoinRequestToken('')
+          return
+        }
+        if (result.status === 'declined' || result.status === 'expired') {
+          setPartyError(result.status === 'declined' ? 'The host declined your request.' : 'Your request expired. Ask again or enter the party code.')
+          setJoinRequestToken('')
+          return
+        }
+      } catch (error) {
+        if (cancelled) return
+        setPartyError(error instanceof Error ? error.message : 'Could not check the request.')
+      }
+      timer = window.setTimeout(check, 2000)
+    }
+    timer = window.setTimeout(check, 1500)
+    return () => { cancelled = true; window.clearTimeout(timer) }
+    // The request token identifies one pending request; party state updates arrive separately.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joinRequestToken])
   useEffect(() => {
     let cancelled = false
     let retryTimer: number | undefined
@@ -652,6 +714,14 @@ export default function App() {
           applyPartySnapshot(initialized, 'host')
         }
       } else {
+        const resumed = await requestPartyResume()
+        if (cancelled) return
+        if (resumed) {
+          setPartyToken(resumed.token)
+          setPartyRole('guest')
+          applyPartySnapshot(resumed.state, 'guest')
+          return
+        }
         const code = savedPartyCode()
         if (code) void connectToParty(code)
       }
@@ -670,9 +740,15 @@ export default function App() {
     let close = () => {}
     const reconnect = async () => {
       try {
-        const result = partyRole === 'host' ? await requestHostClaim() : await requestPartyJoin(savedPartyCode())
+        const result = partyRole === 'host' ? await requestHostClaim() : await requestPartyResume() ?? (savedPartyCode() ? await requestPartyJoin(savedPartyCode()) : null)
         if (cancelled) return
-        if (!result) throw new Error('Could not reconnect to the host.')
+        if (!result) {
+          setPartyToken('')
+          setPartyRole(null)
+          setPartyJoinOpen(true)
+          setPartyError('Your session expired. Request to join again or enter the party code.')
+          return
+        }
         setPartyToken(result.token)
         setPartyRole(result.role)
         if ('code' in result && typeof result.code === 'string') setPartyAccessCode(result.code)
@@ -1010,7 +1086,8 @@ export default function App() {
       {partyRole && (!partyOnline || partyActionError || (partyRole === 'guest' && !partyHostConnected)) && <div className="party-connection-banner" role="status">{!partyOnline ? 'Connection lost. Reconnecting to the shared queue…' : partyRole === 'guest' && !partyHostConnected ? 'The host browser is disconnected. Queue changes are saved, but playback will resume when the host opens the app.' : ''}{partyActionError && <span>Party issue: {partyActionError}</span>}{partyRole === 'guest' && !partyOnline && <button type="button" onClick={() => { setPartyJoinOpen(true); setPartyError('') }}>Enter a new code</button>}</div>}
       {!partyRole && partyError && !partyJoinOpen && <div className="party-connection-banner" role="status">Could not connect to the party: {partyError} <button type="button" onClick={() => setPartyJoinOpen(true)}>Enter code</button></div>}
       {partyRole === 'guest' && current && <button className="guest-mobile-now" type="button" onClick={() => setGuestMobileSection('queue')}><img src={current.thumbnail} alt="" /><span><small>PLAYING ON HOST</small><b>{current.title}</b><em>{current.creator}</em></span><span aria-hidden="true">Queue →</span></button>}
-      {partyJoinOpen && <div className="party-modal-backdrop" role="presentation"><form className="party-join-modal" onSubmit={(event) => { event.preventDefault(); void connectToParty() }}><button className="party-modal-close" type="button" aria-label="Close" onClick={() => setPartyJoinOpen(false)}>×</button><span className="eyebrow">SHARED LISTENING SESSION</span><h2>Join the party</h2><p>Open the host’s LAN address and enter the party code shown at the top of the host app.</p><label htmlFor="party-access-code">Party code</label><input id="party-access-code" value={partyCodeInput} onChange={(event) => setPartyCodeInput(event.target.value.toUpperCase())} minLength={12} maxLength={32} autoComplete="off" required /><button className="load-more" type="submit" disabled={partyBusy || partyCodeInput.trim().length < 12}>{partyBusy ? 'Connecting…' : 'Connect'}</button>{partyError && <span className="party-error" role="status">{partyError}</span>}</form></div>}
+      {partyJoinOpen && <div className="party-modal-backdrop" role="presentation"><form className="party-join-modal" onSubmit={(event) => { event.preventDefault(); void connectToParty() }}><button className="party-modal-close" type="button" aria-label="Close" onClick={closePartyJoin}>×</button><span className="eyebrow">SHARED LISTENING SESSION</span><h2>Join the party</h2><p>Enter the code shown on the playback computer, or ask the host to approve you.</p><label htmlFor="party-access-code">Party code</label><input id="party-access-code" value={partyCodeInput} onChange={(event) => setPartyCodeInput(event.target.value.toUpperCase())} minLength={12} maxLength={32} autoComplete="off" required /><button className="load-more" type="submit" disabled={partyBusy || partyCodeInput.trim().length < 12}>Join with code</button><div className="party-join-divider">OR ASK THE HOST</div><label htmlFor="party-guest-name">Your name (shown to the host)</label><input id="party-guest-name" value={joinRequestName} onChange={(event) => setJoinRequestName(event.target.value)} maxLength={32} autoComplete="name" placeholder="Your name" disabled={Boolean(joinRequestToken)} /><button className="party-request-button" type="button" disabled={partyBusy || Boolean(joinRequestToken) || joinRequestName.trim().length < 2} onClick={() => void askToJoin()}>{joinRequestToken ? 'Waiting for host approval…' : partyBusy ? 'Sending request…' : 'Request to join'}</button>{joinRequestToken && <button className="party-cancel-request" type="button" onClick={() => { void cancelJoinRequest(joinRequestToken); setJoinRequestToken(''); setPartyError('') }}>Cancel request</button>}{partyError && <span className="party-error" role="status">{partyError}</span>}</form></div>}
+      {partyRole === 'host' && pendingJoinRequests.length > 0 && <div className="party-modal-backdrop"><section className="party-join-modal party-approval-modal" role="dialog" aria-modal="true" aria-label="Join requests"><span className="eyebrow">PARTY ACCESS</span><h2>Join requests</h2><p>Only approve requests you expect. Names are self-entered, and approved guests can control playback and the queue.</p><div className="party-request-list">{pendingJoinRequests.map((request) => <div className="party-request-row" key={request.id}><span>{request.name}</span><div><button type="button" disabled={joinDecisionBusy !== null} onClick={() => void decideJoinRequest(request.id, false)}>Decline</button><button type="button" disabled={joinDecisionBusy !== null} onClick={() => void decideJoinRequest(request.id, true)}>Approve</button></div></div>)}</div>{partyActionError && <span className="party-error" role="status">{partyActionError}</span>}</section></div>}
       {partyRole === 'guest' && <nav className="guest-mobile-nav" aria-label="Guest navigation"><button type="button" className={guestMobileSection === 'browse' && activeView === 'discover' ? 'active' : ''} onClick={() => { leaveChannelLibrary(); setGuestMobileSection('browse'); setActiveView('discover'); setHistoryOpen(false); setHiddenVideosOpen(false) }}><Icon name="search" size={19} /><span>Discover</span></button><button type="button" className={guestMobileSection === 'browse' && activeView === 'for-you' ? 'active' : ''} onClick={() => { leaveChannelLibrary(); setGuestMobileSection('browse'); setActiveView('for-you'); setCreatorFeed(null); setHistoryOpen(false); setHiddenVideosOpen(false) }}><Icon name="spark" size={19} /><span>For you</span></button><button type="button" className={guestMobileSection === 'browse' && activeView === 'following' ? 'active' : ''} onClick={() => { leaveChannelLibrary(); setGuestMobileSection('browse'); setActiveView('following'); setCreatorFeed(null); setHistoryOpen(false); setHiddenVideosOpen(false) }}><Icon name="follow" size={19} /><span>Following</span></button><button type="button" className={guestMobileSection === 'queue' ? 'active' : ''} onClick={() => setGuestMobileSection('queue')}><Icon name="music" size={19} /><span>Queue{queue.length ? ` · ${queue.length}` : ''}</span></button></nav>}
       <div className="content-grid">
         <section className="discovery-column">

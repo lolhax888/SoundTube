@@ -11,7 +11,8 @@ export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   return fetch(input, { ...init, headers })
 }
 
-export type PartyState = { current: MediaItem | null; queue: MediaItem[]; hostConnected: boolean; updatedAt: number }
+export type JoinRequestSummary = { id: string; name: string; requestedAt: number }
+export type PartyState = { current: MediaItem | null; queue: MediaItem[]; hostConnected: boolean; updatedAt: number; joinRequests?: JoinRequestSummary[] }
 export type PartyRole = 'host' | 'guest'
 export type PartyMutation =
   | { action: 'hydrate' | 'replace'; current: MediaItem | null; queue: MediaItem[] }
@@ -40,6 +41,35 @@ export async function joinParty(code: string) {
   localStorage.setItem(PARTY_CODE_KEY, code.trim().toUpperCase())
   localStorage.setItem(PARTY_TOKEN_KEY, result.token)
   return result
+}
+
+export async function requestPartyJoin(name: string) {
+  const response = await fetch('/api/party/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, clientId: getClientId() }) })
+  return readResponse<{ requestToken: string; expiresAt: number }>(response)
+}
+
+export async function getJoinRequestStatus(requestToken: string) {
+  const response = await fetch('/api/party/request/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestToken }) })
+  return readResponse<{ status: 'pending' | 'approved' | 'declined' | 'expired'; token?: string; role?: 'guest'; state?: PartyState }>(response)
+}
+
+export function savePartySessionToken(token: string) { localStorage.setItem(PARTY_TOKEN_KEY, token) }
+
+export async function cancelJoinRequest(requestToken: string) {
+  await fetch('/api/party/request/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestToken }) })
+}
+
+export async function resolveJoinRequest(token: string, id: string, approve: boolean) {
+  const response = await fetch('/api/party/request/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-party-token': token }, body: JSON.stringify({ id, approve }) })
+  return readResponse<{ ok: boolean }>(response)
+}
+
+export async function resumeParty() {
+  const token = localStorage.getItem(PARTY_TOKEN_KEY)
+  if (!token) return null
+  const response = await fetch('/api/party/resume', { headers: { 'x-party-token': token } })
+  if (!response.ok) return null
+  return readResponse<{ token: string; role: 'guest'; state: PartyState }>(response)
 }
 
 export async function claimPartyHost() {

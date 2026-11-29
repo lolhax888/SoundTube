@@ -6,6 +6,7 @@ SoundTube is designed for a self-hosted installation on a private network. It ha
 
 - Search terms and creator IDs are sent from your browser to the host server. The server sends them to the selected provider's API using the host's credentials.
 - The host browser and guests exchange the current item, queue items, and device session identifiers through the local server. Party state is saved in `.local-party-state.json` beside the server. The access code is saved there too; session tokens are held in server memory and browser local storage.
+- A guest who requests access sends a name to the host server. Only the host browser sees pending names. Requests expire after two minutes, are removed from server memory shortly afterward, and are not saved to disk.
 - Each browser keeps its own search cache, listening history, followed creators, saved mixes, hidden videos, recommendation feedback, and search preferences in local storage. The UI can clear history and manage many of these lists. Clearing site data in browser settings removes all of them for that browser.
 - An exported backup contains these browser lists and may include SoundCloud creator names, titles, URLs, and listening history. YouTube titles, artwork, descriptions, and channel names are replaced with ID-only placeholders in exports. Keep backups private and delete old ones yourself.
 - Embedded YouTube and SoundCloud players and provider images contact those services directly. Their own privacy policies and cookies may apply, and they may show ads inside their players.

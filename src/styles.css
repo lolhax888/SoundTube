@@ -300,6 +300,18 @@ a { color: inherit; text-decoration: none; }
 .party-join-modal .load-more { align-self: flex-start; margin-top: 3px; }
 .party-modal-close { position: absolute; top: 10px; right: 12px; border: 0; background: transparent; color: #8c948a; font-size: 20px; cursor: pointer; }
 .party-error { color: #e4a99b; font-size: 9px; }
+.party-join-divider { display: flex; align-items: center; gap: 10px; margin: 5px 0 2px; color: #778271; font: 600 9px var(--font-display); letter-spacing: .8px; }
+.party-join-divider::before, .party-join-divider::after { content: ''; height: 1px; flex: 1; background: #343d34; }
+.party-request-button { align-self: flex-start; padding: 9px 12px; border: 1px solid #607750; border-radius: 6px; background: #263421; color: #d3e6c0; font-size: 11px; cursor: pointer; }
+.party-request-button:disabled { opacity: .55; cursor: default; }
+.party-cancel-request { align-self: flex-start; padding: 0; border: 0; background: transparent; color: #b5bdac; font-size: 10px; text-decoration: underline; cursor: pointer; }
+.party-request-list { display: flex; flex-direction: column; gap: 9px; max-height: 300px; overflow: auto; }
+.party-request-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px; border: 1px solid #343d34; border-radius: 6px; background: #111713; }
+.party-request-row > span { min-width: 0; overflow-wrap: anywhere; color: #e2e7df; font-size: 12px; }
+.party-request-row > div { display: flex; gap: 6px; flex-shrink: 0; }
+.party-request-row button { padding: 6px 8px; border: 1px solid #4d5a48; border-radius: 5px; background: #202820; color: #d7e2d1; font-size: 10px; cursor: pointer; }
+.party-request-row button:last-child { border-color: #668451; background: #2a3c23; color: #dbefc7; }
+.party-request-row button:disabled { opacity: .5; cursor: default; }
 .party-host-player-note { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px dashed #3d4934; border-radius: 7px; color: #aabb94; font-size: 10px; }
 .local-backup-panel { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; margin: 24px 0; padding: 16px; border: 1px solid #2c322d; border-radius: 8px; background: #191d1b; }
 .local-backup-panel h3 { margin: 5px 0 4px; color: #e1e4df; font: 500 15px var(--font-display); }

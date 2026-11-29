@@ -40,7 +40,7 @@ npm run build
 npm run start:lan
 ```
 
-The built app listens on port 5173 on all network interfaces. Open `http://127.0.0.1:5173/` on the playback PC. Other devices on the same private LAN use `http://HOST_IP:5173/` and the code shown on the host screen. To find the host address, try `hostname -I` or inspect your network settings. Keep the terminal and host browser open while listening.
+The built app listens on port 5173 on all network interfaces. Open `http://127.0.0.1:5173/` on the playback PC. Other devices on the same private LAN use `http://HOST_IP:5173/`. Guests can enter the code shown on the host screen or request access; the host approves requests in their browser. To find the host address, try `hostname -I` or inspect your network settings. Keep the terminal and host browser open while listening.
 
 If the host firewall blocks guests, allow TCP port 5173 from your **local subnet only**. Firewall commands depend on your distribution and network configuration; avoid opening the port to the internet.
 

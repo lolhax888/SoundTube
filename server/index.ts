@@ -2,7 +2,7 @@ import 'dotenv/config'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { addPartyListener, claimPartyHost, getPartySession, getPartyState, joinParty, mutateParty, partyAccessCode, type PartyItem, type PartyMutation } from './party.js'
+import { addPartyListener, cancelJoinRequest, claimPartyHost, getJoinRequestStatus, getPartySession, getPartyState, joinParty, mutateParty, partyAccessCode, requestPartyJoin, resolveJoinRequest, type PartyItem, type PartyMutation } from './party.js'
 
 type Provider = 'youtube' | 'soundcloud'
 type MediaItem = {
@@ -470,6 +470,14 @@ const server = createServer(async (req, res) => {
       && !withinRateLimit(`join:${req.socket.remoteAddress}`, 10, 5 * 60_000)) {
     return sendJson(res, 429, { error: 'Too many join attempts. Try again in five minutes.' })
   }
+  if (host === '0.0.0.0' && req.method === 'POST' && url.pathname === '/api/party/request'
+      && !withinRateLimit(`join-request:${req.socket.remoteAddress}`, 5, 5 * 60_000)) {
+    return sendJson(res, 429, { error: 'Too many join requests. Try again in five minutes.' })
+  }
+  if (host === '0.0.0.0' && req.method === 'POST' && url.pathname === '/api/party/request/status'
+      && !withinRateLimit(`join-status:${req.socket.remoteAddress}`, 60, 60_000)) {
+    return sendJson(res, 429, { error: 'Too many status checks. Try again shortly.' })
+  }
   if (publicLan && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/party/') && url.pathname !== '/api/health') {
     const session = getPartySession(req.headers['x-party-token'] as string | undefined)
     if (!session) return sendJson(res, 401, { error: 'Join the party before using provider search.' })
@@ -508,6 +516,50 @@ const server = createServer(async (req, res) => {
     } catch (error) {
       return sendJson(res, 401, { error: error instanceof Error ? error.message : 'Could not join the party.' })
     }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/party/request') {
+    if (host !== '0.0.0.0') return sendJson(res, 404, { error: 'LAN party mode is not running.' })
+    try {
+      const body = await readJsonBody(req) as { clientId?: unknown; name?: unknown }
+      if (typeof body.clientId !== 'string' || typeof body.name !== 'string') return sendJson(res, 400, { error: 'Enter your name to request access.' })
+      return sendJson(res, 200, await requestPartyJoin(body.clientId, body.name))
+    } catch (error) {
+      return sendJson(res, 400, { error: error instanceof Error ? error.message : 'Could not request access.' })
+    }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/party/request/status') {
+    try {
+      const body = await readJsonBody(req) as { requestToken?: unknown }
+      if (typeof body.requestToken !== 'string' || !/^[a-f0-9]{48}$/.test(body.requestToken)) return sendJson(res, 400, { error: 'Invalid join request.' })
+      return sendJson(res, 200, getJoinRequestStatus(body.requestToken))
+    } catch (error) {
+      return sendJson(res, 400, { error: error instanceof Error ? error.message : 'Could not check join request.' })
+    }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/party/request/resolve') {
+    const session = getPartySession(req.headers['x-party-token'] as string | undefined)
+    if (!session || session.role !== 'host') return sendJson(res, 401, { error: 'Only the host can decide join requests.' })
+    try {
+      const body = await readJsonBody(req) as { id?: unknown; approve?: unknown }
+      if (typeof body.id !== 'string' || typeof body.approve !== 'boolean') return sendJson(res, 400, { error: 'Invalid join decision.' })
+      return sendJson(res, 200, resolveJoinRequest(session, body.id, body.approve))
+    } catch (error) {
+      return sendJson(res, 400, { error: error instanceof Error ? error.message : 'Could not decide join request.' })
+    }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/party/request/cancel') {
+    try {
+      const body = await readJsonBody(req) as { requestToken?: unknown }
+      if (typeof body.requestToken !== 'string' || !/^[a-f0-9]{48}$/.test(body.requestToken)) return sendJson(res, 400, { error: 'Invalid join request.' })
+      return sendJson(res, 200, cancelJoinRequest(body.requestToken))
+    } catch (error) {
+      return sendJson(res, 400, { error: error instanceof Error ? error.message : 'Could not cancel join request.' })
+    }
+  }
+  if (req.method === 'GET' && url.pathname === '/api/party/resume') {
+    const session = getPartySession(req.headers['x-party-token'] as string | undefined)
+    if (!session || session.role !== 'guest') return sendJson(res, 401, { error: 'Your party session has expired.' })
+    return sendJson(res, 200, { token: req.headers['x-party-token'], role: 'guest', state: await getPartyState() })
   }
   if (req.method === 'GET' && url.pathname === '/api/party/state') {
     if (!getPartySession(req.headers['x-party-token'] as string | undefined)) return sendJson(res, 401, { error: 'Join the party to view its queue.' })

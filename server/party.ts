@@ -20,6 +20,7 @@ export type PartyItem = {
 }
 type StoredPartyState = { current: PartyItem | null; queue: PartyItem[]; hostClientId: string | null; updatedAt: number }
 export type PartyState = Omit<StoredPartyState, 'hostClientId'> & { hostConnected: boolean }
+export type JoinRequestSummary = { id: string; name: string; requestedAt: number }
 export type PartyMutation =
   | { action: 'hydrate'; current: PartyItem | null; queue: PartyItem[] }
   | { action: 'replace'; current: PartyItem | null; queue: PartyItem[] }
@@ -40,6 +41,9 @@ const sessions = new Map<string, { clientId: string; role: 'host' | 'guest'; las
 const SESSION_IDLE_MS = 24 * 60 * 60 * 1000
 const MAX_SESSIONS = 100
 const listeners = new Set<{ role: 'host' | 'guest'; send: (state: PartyState) => void }>()
+const joinRequests = new Map<string, { clientId: string; name: string; requestToken: string; requestedAt: number; expiresAt: number; status: 'pending' | 'approved' | 'declined'; guestToken?: string }>()
+const JOIN_REQUEST_TTL_MS = 2 * 60 * 1000
+const MAX_PENDING_JOIN_REQUESTS = 20
 const YOUTUBE_METADATA_TTL = 29 * 24 * 60 * 60 * 1000
 
 function scrubItem(item: PartyItem): PartyItem {
@@ -56,13 +60,16 @@ function scrubState() {
   return changed
 }
 
-function snapshot(): PartyState {
+function snapshot(role: 'host' | 'guest' = 'guest'): PartyState & { joinRequests?: JoinRequestSummary[] } {
   const { hostClientId: _privateHostClientId, ...visible } = state
-  return { ...structuredClone(visible), hostConnected: [...listeners].some(({ role }) => role === 'host') }
+  const result: PartyState & { joinRequests?: JoinRequestSummary[] } = { ...structuredClone(visible), hostConnected: [...listeners].some((listener) => listener.role === 'host') }
+  if (role === 'host') result.joinRequests = [...joinRequests].filter(([, request]) => request.status === 'pending' && request.expiresAt > Date.now()).map(([id, request]) => ({ id, name: request.name, requestedAt: request.requestedAt }))
+  return result
 }
 function broadcast() {
-  const current = snapshot()
-  for (const listener of listeners) listener.send(current)
+  const guestState = snapshot()
+  const hostState = snapshot('host')
+  for (const listener of listeners) listener.send(listener.role === 'host' ? hostState : guestState)
 }
 
 export async function getPartyState() {
@@ -91,6 +98,14 @@ export async function getPartyState() {
 setInterval(() => {
   if (loading && scrubState()) { void persist().then(broadcast) }
 }, 60 * 60 * 1000).unref()
+setInterval(() => {
+  const now = Date.now()
+  let removedPending = false
+  for (const [id, request] of joinRequests) {
+    if (request.expiresAt <= now) { removedPending ||= request.status === 'pending'; joinRequests.delete(id) }
+  }
+  if (removedPending) broadcast()
+}, 10_000).unref()
 
 export async function joinParty(code: string, clientId: string) {
   await getPartyState()
@@ -110,7 +125,46 @@ export async function claimPartyHost(clientId: string) {
     broadcast()
   }
   const token = makeSession(clientId, 'host')
-  return { token, role: 'host' as const, code: partyAccessCode, state: snapshot() }
+  return { token, role: 'host' as const, code: partyAccessCode, state: snapshot('host') }
+}
+
+export async function requestPartyJoin(clientId: string, name: string) {
+  await getPartyState()
+  if (!/^[A-Za-z0-9-]{8,80}$/.test(clientId)) throw new Error('Invalid device ID.')
+  const cleanName = name.trim()
+  if (cleanName.length < 2 || cleanName.length > 32 || /[\u0000-\u001f\u007f]/.test(cleanName)) throw new Error('Enter a name between 2 and 32 characters.')
+  if (![...listeners].some((listener) => listener.role === 'host')) throw new Error('The host is not online. Ask them to open SoundTube, or enter the party code.')
+  const now = Date.now()
+  for (const [id, request] of joinRequests) if (request.clientId === clientId && request.status === 'pending') joinRequests.delete(id)
+  if ([...joinRequests.values()].filter((request) => request.status === 'pending' && request.expiresAt > now).length >= MAX_PENDING_JOIN_REQUESTS) throw new Error('Too many join requests. Try again shortly.')
+  const id = randomUUID()
+  const requestToken = randomBytes(24).toString('hex')
+  joinRequests.set(id, { clientId, name: cleanName, requestToken, requestedAt: now, expiresAt: now + JOIN_REQUEST_TTL_MS, status: 'pending' })
+  broadcast()
+  return { requestToken, expiresAt: now + JOIN_REQUEST_TTL_MS }
+}
+
+export function getJoinRequestStatus(requestToken: string) {
+  const request = [...joinRequests.values()].find((entry) => entry.requestToken === requestToken)
+  if (!request || request.expiresAt <= Date.now()) return { status: 'expired' as const }
+  if (request.status === 'approved' && request.guestToken) return { status: 'approved' as const, token: request.guestToken, role: 'guest' as const, state: snapshot() }
+  return { status: request.status }
+}
+
+export function resolveJoinRequest(session: { clientId: string; role: 'host' | 'guest' }, id: string, approve: boolean) {
+  if (session.role !== 'host' || session.clientId !== state.hostClientId) throw new Error('Only the host can decide join requests.')
+  const request = joinRequests.get(id)
+  if (!request || request.status !== 'pending' || request.expiresAt <= Date.now()) throw new Error('This join request has expired.')
+  if (approve) request.guestToken = makeSession(request.clientId, 'guest')
+  request.status = approve ? 'approved' : 'declined'
+  broadcast()
+  return { ok: true }
+}
+
+export function cancelJoinRequest(requestToken: string) {
+  const request = [...joinRequests.values()].find((entry) => entry.requestToken === requestToken)
+  if (request && request.status === 'pending') { request.status = 'declined'; broadcast() }
+  return { ok: true }
 }
 
 export function getPartySession(token: string | undefined) {

@@ -1,6 +1,6 @@
 # Security
 
-SoundTube is intended for a trusted private LAN. Do not forward its port to the internet or place it behind a public reverse proxy. The party code grants queue control and provider API access to guests; share it only with people you trust.
+SoundTube is intended for a trusted private LAN. Do not forward its port to the internet or place it behind a public reverse proxy. The party code grants queue control and provider API access to guests; share it only with people you trust. Approving a join request gives that guest the same access. Request names are self-entered, so approve only requests you expect. Requests expire after two minutes, and the host must approve them in the playback browser.
 
 Keep `.env` private. Use your own provider credentials and restrict the YouTube API key in Google Cloud where possible. If credentials are exposed, rotate them with the provider. The application writes shared party state to `.local-party-state.json` beside the server; protect that file and the working directory from other local users.
 

@@ -25,7 +25,7 @@ npm run build
 npm run start:lan
 ```
 
-Open `http://127.0.0.1:5173/` on the playback computer. It automatically claims the host role and displays the party code. Guests open `http://HOST_IP:5173/` on the same network and join with that code. The host browser must stay open for playback. Do not expose port 5173 to the internet.
+Open `http://127.0.0.1:5173/` on the playback computer. It automatically claims the host role and displays the party code. Guests open `http://HOST_IP:5173/` on the same network. They can enter the code or request access by name; requests appear in the host browser for approval. The host browser must stay open for playback and for join approvals. Do not expose port 5173 to the internet.
 
 For development, `npm run dev` serves the UI on loopback at port 5173 and the API at port 4174. `npm run dev:lan` exposes the development server to the LAN; use the built `start:lan` command for normal use.
 
@@ -56,7 +56,7 @@ See [Linux installation](docs/INSTALL-LINUX.md) for an optional `.local` address
 
 ## Security boundaries
 
-The party code is a shared secret. Anyone with it on the trusted LAN can control playback and consume the host's provider API quota. SoundTube uses a 16-character random code by default, limits join attempts, requires a party session for provider requests in the built LAN server, and keeps secrets out of Git. It is **not** designed for port forwarding, public hosting, reverse proxies, or untrusted Wi-Fi.
+The party code is a shared secret. Anyone with it on the trusted LAN can control playback and consume the host's provider API quota. A guest approved by the host gets the same control without seeing the code. SoundTube uses a 16-character random code by default, limits join attempts, requires a party session for provider requests in the built LAN server, and keeps secrets out of Git. It is **not** designed for port forwarding, public hosting, reverse proxies, or untrusted Wi-Fi.
 
 ## License
 
