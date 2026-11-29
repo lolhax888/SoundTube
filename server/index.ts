@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { addPartyListener, cancelJoinRequest, claimPartyHost, getJoinRequestStatus, getPartySession, getPartyState, joinParty, mutateParty, partyAccessCode, requestPartyJoin, resolveJoinRequest, type PartyItem, type PartyMutation } from './party.js'
+import { getYouTubeQuotaStatus, markYouTubeSearchAvailable, markYouTubeSearchExhausted, recordYouTubeSearch } from './youtube-quota.js'
 
 type Provider = 'youtube' | 'soundcloud'
 type MediaItem = {
@@ -30,38 +31,34 @@ const distPath = path.resolve(process.cwd(), 'dist')
 const MAX_YOUTUBE_FOLLOWED_CREATORS = 100
 const MAX_SOUNDCLOUD_FOLLOWED_CREATORS = 200
 
-function demoItems(query: string, provider: Provider): MediaItem[] {
+function demoItems(query: string): MediaItem[] {
   const safeQuery = query.trim() || 'midnight city'
-  if (provider === 'youtube') {
-    return [
-      { id: 'jfKfPfyJRdk', provider, title: 'lofi hip hop radio 📚 beats to relax / study to', creator: 'Lofi Girl', url: 'https://www.youtube.com/watch?v=jfKfPfyJRdk', thumbnail: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg', durationSec: 3600, description: `Sample item for “${safeQuery}” — add a YouTube API key for live search.` },
-      { id: '5qap5aO4i9A', provider, title: 'lofi hip hop radio — beats to relax / study to', creator: 'ChilledCow archive', url: 'https://www.youtube.com/watch?v=5qap5aO4i9A', thumbnail: 'https://i.ytimg.com/vi/5qap5aO4i9A/hqdefault.jpg', durationSec: 3600, description: `Sample item for “${safeQuery}” — add a YouTube API key for live search.` },
-      { id: 'dQw4w9WgXcQ', provider, title: 'Never Gonna Give You Up', creator: 'Rick Astley', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', durationSec: 212, description: `Sample item for “${safeQuery}” — add a YouTube API key for live search.` },
-    ]
-  }
   return [
-    { id: 'sc-demo-1', provider, title: 'Flickermood', creator: 'Forss', url: 'https://soundcloud.com/forss/flickermood', thumbnail: 'https://i1.sndcdn.com/artworks-000012789259-9a6f4f-t500x500.jpg', durationSec: 245, genre: 'Electronic', tags: ['ambient', 'downtempo'], description: `Sample item for “${safeQuery}” — register a SoundCloud API app for live search.` },
-    { id: 'sc-demo-2', provider, title: 'Fire in the Hole', creator: 'Pegboard Nerds', url: 'https://soundcloud.com/monstercat/pegboard-nerds-fire-in-the-hole', thumbnail: 'https://i1.sndcdn.com/artworks-000095884273-6wzrl0-t500x500.jpg', durationSec: 198, genre: 'Electronic', tags: ['dubstep', 'bass'], description: `Sample item for “${safeQuery}” — register a SoundCloud API app for live search.` },
-    { id: 'sc-demo-3', provider, title: 'Say My Name (feat. Zyra)', creator: 'ODESZA', url: 'https://soundcloud.com/odesza/say-my-name-feat-zyra', thumbnail: 'https://i1.sndcdn.com/artworks-000088135267-ps8czi-t500x500.jpg', durationSec: 237, genre: 'Electronic', tags: ['indietronica', 'chill'], description: `Sample item for “${safeQuery}” — register a SoundCloud API app for live search.` },
+    { id: 'jfKfPfyJRdk', provider: 'youtube', title: 'lofi hip hop radio 📚 beats to relax / study to', creator: 'Lofi Girl', url: 'https://www.youtube.com/watch?v=jfKfPfyJRdk', thumbnail: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg', durationSec: 3600, description: `Sample item for “${safeQuery}” — add a YouTube API key for live search.` },
+    { id: '5qap5aO4i9A', provider: 'youtube', title: 'lofi hip hop radio — beats to relax / study to', creator: 'ChilledCow archive', url: 'https://www.youtube.com/watch?v=5qap5aO4i9A', thumbnail: 'https://i.ytimg.com/vi/5qap5aO4i9A/hqdefault.jpg', durationSec: 3600, description: `Sample item for “${safeQuery}” — add a YouTube API key for live search.` },
+    { id: 'dQw4w9WgXcQ', provider: 'youtube', title: 'Never Gonna Give You Up', creator: 'Rick Astley', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', durationSec: 212, description: `Sample item for “${safeQuery}” — add a YouTube API key for live search.` },
   ]
 }
 
 async function searchYouTube(query: string, pageToken?: string, channelId?: string): Promise<ProviderResult> {
   const key = process.env.YOUTUBE_API_KEY
-  if (!key) return channelId ? { items: [], mode: 'demo' } : { items: demoItems(query, 'youtube'), mode: 'demo' }
+  if (!key) return channelId ? { items: [], mode: 'demo' } : { items: demoItems(query), mode: 'demo' }
   const url = new URL('https://www.googleapis.com/youtube/v3/search')
   const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '10', key })
   if (query) params.set('q', query)
   if (channelId) params.set('channelId', channelId)
   if (pageToken) params.set('pageToken', pageToken)
   url.search = params.toString()
+  await recordYouTubeSearch()
   const response = await fetch(url)
   if (!response.ok) {
     const errorData = await response.json().catch(() => null) as { error?: { message?: string; errors?: Array<{ reason?: string }> } } | null
     const reason = errorData?.error?.errors?.map((entry) => entry.reason).filter(Boolean).join(', ')
     const detail = [reason, errorData?.error?.message].filter(Boolean).join(': ')
+    if (/quotaExceeded|dailyLimitExceeded|usageLimits|quota.{0,40}exceed|exceed.{0,40}quota/i.test(detail)) await markYouTubeSearchExhausted()
     throw new Error(`YouTube search returned ${response.status}${detail ? ` — ${detail}` : ''}`)
   }
+  await markYouTubeSearchAvailable()
   const data = await response.json() as { items?: Array<{ id?: { videoId?: string }; snippet?: { title?: string; channelTitle?: string; description?: string; thumbnails?: { medium?: { url?: string }; default?: { url?: string } } } }> }
   const candidates = data.items ?? []
   const ids = candidates.map((entry) => entry.id?.videoId).filter((id): id is string => Boolean(id))
@@ -279,8 +276,7 @@ async function getSoundCloudToken(): Promise<string> {
 
 async function searchSoundCloud(query: string, nextHref?: string, userUrn?: string): Promise<ProviderResult> {
   if (!process.env.SOUNDCLOUD_CLIENT_ID || !process.env.SOUNDCLOUD_CLIENT_SECRET) {
-    if (userUrn) return { items: [], mode: 'demo' }
-    return { items: demoItems(query, 'soundcloud'), mode: 'demo' }
+    throw new Error('SoundCloud credentials are not loaded by this server. Check its .env file, then restart SoundTube.')
   }
   const token = await getSoundCloudToken()
   const apiBase = 'https://api.soundcloud.com'
@@ -591,6 +587,9 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/health') {
     return sendJson(res, 200, { ok: true, providers: { youtube: Boolean(process.env.YOUTUBE_API_KEY), soundcloud: Boolean(process.env.SOUNDCLOUD_CLIENT_ID && process.env.SOUNDCLOUD_CLIENT_SECRET) } })
+  }
+  if (req.method === 'GET' && url.pathname === '/api/youtube/quota') {
+    return sendJson(res, 200, await getYouTubeQuotaStatus())
   }
   if (req.method === 'GET' && url.pathname === '/api/youtube/playback-check') {
     const id = url.searchParams.get('id') ?? ''

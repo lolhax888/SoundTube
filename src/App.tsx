@@ -11,6 +11,7 @@ import type { CreatorFeed, FollowedChannel, FollowedSoundCloudCreator, Following
 import { apiFetch, cancelJoinRequest, claimPartyHost as requestHostClaim, getJoinRequestStatus, joinParty as requestPartyJoin, mutateParty as requestPartyMutation, partyEvents, requestPartyJoin as submitJoinRequest, resolveJoinRequest, resumeParty as requestPartyResume, savePartySessionToken, savedPartyCode, type JoinRequestSummary, type PartyRole, type PartyState, type PartyMutation } from './party'
 
 const FOLLOWING_FEED_PAGE_SIZE = 50
+type YouTubeQuotaStatus = { configured: boolean; searchCallsByApp: number; searchDailyLimit: number; estimatedSearchesLeft: number; searchExhausted: boolean; resetAt: number }
 const YOUTUBE_FOLLOW_LIMIT = 100
 const SOUNDCLOUD_FOLLOW_LIMIT = 200
 // The Data API does not expose a Shorts flag. Use the user's preferred
@@ -158,6 +159,7 @@ export default function App() {
   const [hiddenVideosOpen, setHiddenVideosOpen] = useState(false)
   const [activeFilter, setActiveFilter] = useState<'all' | Provider>('all')
   const [health, setHealth] = useState<{ youtube: boolean; soundcloud: boolean } | null>(null)
+  const [youtubeQuota, setYoutubeQuota] = useState<YouTubeQuotaStatus | null>(null)
   const [partyCodeInput, setPartyCodeInput] = useState(savedPartyCode)
   const [partyToken, setPartyToken] = useState('')
   const [partyRole, setPartyRole] = useState<PartyRole | null>(null)
@@ -324,6 +326,20 @@ export default function App() {
     void apiFetch('/api/health').then((r) => r.json()).then((data) => setHealth(data.providers)).catch(() => setHealth(null))
   }, [])
   useEffect(() => {
+    let active = true
+    const refresh = async () => {
+      try {
+        const response = await apiFetch('/api/youtube/quota')
+        if (!response.ok) return
+        const data = await response.json() as YouTubeQuotaStatus
+        if (active) setYoutubeQuota(data)
+      } catch { /* The status is optional while the local server reconnects. */ }
+    }
+    void refresh()
+    const timer = window.setInterval(() => { void refresh() }, 15_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [partyToken])
+  useEffect(() => {
     creatorSeq.current += 1
     setCreatorFeed(null)
     setPageErrors({})
@@ -335,7 +351,7 @@ export default function App() {
     const cacheKey = searchCacheKey(term, submittedSearchProviders)
     if (!bypassCache) {
       const cached = readJson<SearchCache>(SEARCH_CACHE_KEY, {})[cacheKey]
-      if (cached && Date.now() - cached.fetchedAt < SEARCH_CACHE_TTL) {
+      if (cached && Date.now() - cached.fetchedAt < SEARCH_CACHE_TTL && submittedSearchProviders.every((provider) => cached.response.providers[provider]?.mode === 'live')) {
         setResponse(cached.response)
         setSearchError('')
         setLoading(false)
@@ -353,7 +369,7 @@ export default function App() {
           if (searchSeq.current === sequence) {
             setResponse(data)
             rememberDiscoveredItems((data.searchedProviders ?? submittedSearchProviders).flatMap((provider) => data.providers[provider].items))
-            if ((data.searchedProviders ?? submittedSearchProviders).some((provider) => data.providers[provider].mode !== 'error')) writeSearchCache(cacheKey, data)
+            if ((data.searchedProviders ?? submittedSearchProviders).every((provider) => data.providers[provider].mode === 'live')) writeSearchCache(cacheKey, data)
           }
         })
         .catch((error: unknown) => { if (error instanceof Error && error.name !== 'AbortError' && searchSeq.current === sequence) setSearchError(error.message) })
@@ -1095,6 +1111,7 @@ export default function App() {
 
           <form className="search-box" onSubmit={(event) => { event.preventDefault(); if (!selectedSearchProviders.length) return; leaveChannelLibrary(); setActiveView('discover'); setActiveSuggestion(null); setActiveFilter('all'); setSubmittedSearchProviders(selectedSearchProviders); setSearchTerm(query.trim()); setSearchAttempt((attempt) => attempt + 1) }}><Icon name="search" size={20} /><input value={query} onChange={(event) => { leaveChannelLibrary(); setActiveView('discover'); setActiveSuggestion(null); setQuery(event.target.value) }} placeholder="Artists, tracks, moods, anything..." aria-label="Search selected platforms" enterKeyHint="search" /><kbd aria-hidden="true">↵</kbd><button className="guest-mobile-search-button" type="submit" disabled={query.trim().length < 2 || !selectedSearchProviders.length}>Search</button></form>
           {activeView !== 'following' && <div className="search-meta"><span>SEARCH</span><label className="search-provider-toggle"><input type="checkbox" checked={selectedSearchProviders.includes('youtube')} onChange={(event) => setSelectedSearchProviders((old) => event.target.checked ? [...old, 'youtube'] : old.filter((provider) => provider !== 'youtube'))} /><ProviderMark provider="youtube" /></label><label className="search-provider-toggle"><input type="checkbox" checked={selectedSearchProviders.includes('soundcloud')} onChange={(event) => setSelectedSearchProviders((old) => event.target.checked ? [...old, 'soundcloud'] : old.filter((provider) => provider !== 'soundcloud'))} /><ProviderMark provider="soundcloud" /></label><span className="search-meta-note">{selectedSearchProviders.length ? 'Choices saved · repeat searches cached 5 min' : 'Select at least one platform'}</span></div>}
+          {youtubeQuota?.configured && <div className="youtube-quota-strip" role="status"><b>YouTube search quota</b><span>{youtubeQuota.searchExhausted ? 'YouTube quota reached' : `About ${youtubeQuota.estimatedSearchesLeft} searches left`}</span><span>Resets in {(() => { const minutes = Math.max(0, Math.ceil((youtubeQuota.resetAt - Date.now()) / 60_000)); return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m` })()}</span><a href="https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas" target="_blank" rel="noreferrer">Exact usage in Google Cloud</a><small>SoundTube attempted {youtubeQuota.searchCallsByApp} of {youtubeQuota.searchDailyLimit} daily searches. Calls outside this app may change the actual balance.</small></div>}
 
           {activeView === 'discover' && suggestionTerms.length > 0 && <div className="suggestion-row"><span className="suggestion-label" title="Suggestions are generated locally from recent listening history, then searched across selected platforms."><Icon name="spark" size={15} /> FROM YOUR LISTENS</span>{suggestionTerms.slice(0, 3).map((suggestion) => <button key={suggestion.label} className={`suggestion-chip ${activeSuggestion?.label === suggestion.label && isSuggestionSearch ? 'selected' : ''}`} title={suggestion.reason} disabled={!selectedSearchProviders.length} onClick={() => { setActiveSuggestion(suggestion); setQuery(suggestion.query); setSubmittedSearchProviders(selectedSearchProviders); setActiveFilter('all'); setSearchTerm(suggestion.query); setSearchAttempt((attempt) => attempt + 1) }}>{suggestion.label}<Icon name="arrow" size={13} /></button>)}<button className="clear-history" onClick={() => { setHistory([]); setActiveSuggestion(null); localStorage.removeItem(HISTORY_KEY) }}>CLEAR</button></div>}
 
@@ -1191,11 +1208,11 @@ export default function App() {
               const items = getVisibleItems(result.items)
               return <section className="provider-section" key={provider}>
                 <div className="provider-section-heading"><div className={`provider-icon ${provider}`}><Icon name="music" size={18} /></div><div><h3>{provider === 'youtube' ? 'YouTube' : 'SoundCloud'} <span>{items.length}</span></h3><p>{result.mode === 'demo' ? 'PREVIEW RESULTS · CONNECT API TO SEARCH LIVE' : result.mode === 'error' ? 'PROVIDER UNAVAILABLE' : provider === 'youtube' ? 'VIDEOS & LISTENING SESSIONS' : 'TRACKS FROM THE COMMUNITY'}</p></div><a href={provider === 'youtube' ? `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}` : `https://soundcloud.com/search?q=${encodeURIComponent(query)}`} target="_blank" rel="noreferrer" className="provider-open">OPEN SEARCH <Icon name="arrow" size={13} /></a></div>
-                {result.mode === 'error' ? <div className="provider-message">{result.error} <span>Try again in a moment.</span></div> : items.length ? renderTrackRows(items, provider) : <div className="provider-message">{isSuggestionSearch ? 'No new matches from this suggestion.' : 'No matching results.'} <span>Try a different search.</span></div>}
+                {result.mode === 'error' ? <div className="provider-message">{result.error} <span>{provider === 'youtube' && /quota|usage limit/i.test(result.error ?? '') ? 'See the quota status above.' : /credentials are not loaded/i.test(result.error ?? '') ? '' : 'Try again in a moment.'}</span></div> : items.length ? renderTrackRows(items, provider) : <div className="provider-message">{isSuggestionSearch ? 'No new matches from this suggestion.' : 'No matching results.'} <span>Try a different search.</span></div>}
                 {(result.nextPageToken || result.nextHref) && result.mode !== 'error' && <div className="pagination-row">{pageErrors[provider] && <span role="status">{pageErrors[provider]}</span>}<button className="load-more" onClick={() => void loadNextSearchPage(provider)} disabled={pageLoading !== null}>{pageLoading === provider ? 'Loading…' : `Load more ${provider === 'youtube' ? 'YouTube' : 'SoundCloud'} results`}</button></div>}
               </section>
             })}
-            {!loading && response && count === 0 && !searchError && <div className="empty-search"><Icon name="music" size={24} /><h3>{isSuggestionSearch ? 'No new matches from this listen' : 'Nothing found this time'}</h3><p>{isSuggestionSearch ? 'Try a different listening cue or a regular search.' : 'Try another artist, title, or mood.'}</p></div>}
+            {!loading && response && count === 0 && !searchError && searchedProviders.every((provider) => response.providers[provider].mode !== 'error') && <div className="empty-search"><Icon name="music" size={24} /><h3>{isSuggestionSearch ? 'No new matches from this listen' : 'Nothing found this time'}</h3><p>{isSuggestionSearch ? 'Try a different listening cue or a regular search.' : 'Try another artist, title, or mood.'}</p></div>}
             {!response && !loading && !searchError && <div className="ready-placeholder"><span className="ready-orbit"><Icon name="search" size={20} /></span><b>Ready when you are</b><span>Search starts after two characters.</span></div>}
           </div>}
           </>}

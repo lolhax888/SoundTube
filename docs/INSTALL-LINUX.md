@@ -140,6 +140,6 @@ For a manual install, stop the server, update the source, run `npm ci` and `npm 
 - **Guest cannot connect:** check the host IP, firewall, Wi-Fi guest isolation, and whether the built server is listening.
 - **`.local` name fails but IP works:** check `systemctl status avahi-daemon.service`, try `avahi-resolve-host-name soundtube.local` on the host, and check mDNS support and multicast access on the guest network.
 - **Host does not auto-join:** open the app from the playback PC itself; a remote guest cannot claim the host role.
-- **Provider shows sample results:** credentials are missing or invalid. Check `.env` and server logs.
+- **YouTube shows sample results or SoundCloud shows a setup message:** the corresponding credentials are not loaded. Check the `.env` in the server's working directory, then restart the service. Invalid credentials instead produce a provider error; check the server logs.
 - **YouTube quota exceeded:** search and followed-channel refreshes use quota; wait for reset or request more quota through Google. Do not rotate keys to evade a quota limit.
 - **Some YouTube videos fail:** owners can disable embedding. Use the app's skip behavior or open the video on YouTube.

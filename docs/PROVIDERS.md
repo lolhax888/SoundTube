@@ -10,7 +10,7 @@ Credentials belong to each installation. The repository contains only `.env.exam
 4. Restrict the key to YouTube Data API v3. The server uses it for public search, channel information, embed eligibility, and a fresh Made for Kids check before playback. Review application restrictions carefully: a backend request may not supply a browser referrer.
 5. Set `YOUTUBE_API_KEY=...` in `.env`.
 
-YouTube search requests cost more quota than simple lookup requests. The app searches only on submit and caches recent results briefly. See [YouTube's quota cost table](https://developers.google.com/youtube/v3/determine_quota_cost) and [getting started guide](https://developers.google.com/youtube/v3/getting-started).
+The default YouTube quota is 100 `search.list` calls per day, separate from the daily bucket for other API methods. Loading another search page or searching within a creator's videos uses another search call; refreshing followed channels uses other API methods. The app searches only on submit and caches recent results briefly. Its quota display counts search attempts made through this installation, so the remaining figure is an **estimate**, not an exact balance: other apps using the same Google Cloud project and network failures can make it differ. Google reports exact usage in the [Cloud Console Quotas page](https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas). Daily quotas reset at midnight Pacific Time. If Google assigned your project a different search limit, set `YOUTUBE_SEARCH_DAILY_LIMIT` in `.env`. See [YouTube's quota cost table](https://developers.google.com/youtube/data/determine_quota_cost).
 
 The app does not open a YouTube player when the status check says a video is Made for Kids, unavailable, or blocked from embedding. If the API key is absent or the check fails, playback remains blocked rather than opening an unverified embed.
 
@@ -29,4 +29,4 @@ The backend uses SoundCloud's client credentials flow for public content. No Sou
 
 ## Sample mode
 
-If a provider's credentials are absent, that provider returns clearly labeled sample search results. Sample mode is for evaluating the interface. YouTube samples cannot play without an API key; SoundCloud examples are not guaranteed to remain playable.
+Without a YouTube key, YouTube shows clearly labeled sample search results for interface evaluation. These samples cannot play without a key. Without SoundCloud credentials, SoundCloud search shows a setup message. Search results from a provider error or sample mode are not cached by the browser.

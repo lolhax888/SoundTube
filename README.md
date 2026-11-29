@@ -13,7 +13,7 @@ SoundCloud's standard API terms prohibit a combined SoundCloud/YouTube playback 
 - A SoundCloud Artist Pro subscription to register an app, application credentials, **and appropriate authorization** for the way this app uses SoundCloud.
 - A modern browser on the playback computer. Guests use any browser on the same trusted LAN.
 
-Without provider credentials, that provider shows labeled sample results. These samples are for UI evaluation. YouTube samples cannot play without an API key because the required pre-play status check cannot run.
+Without a YouTube key, YouTube shows labeled sample results for UI evaluation. These samples cannot play because the required pre-play status check needs a key. Without SoundCloud credentials, SoundCloud search shows a setup message instead of unrelated sample tracks.
 
 ## Quick start
 
@@ -34,6 +34,7 @@ See [Linux installation](docs/INSTALL-LINUX.md) for an optional `.local` address
 ## Core behavior
 
 - Search selected platforms only when you submit; results are grouped by platform and can be paged.
+- See an estimate of remaining YouTube search calls and the time until the daily Pacific Time reset. The app counts its own attempts; Google Cloud Console has exact project usage.
 - Play eligible items in the official YouTube or SoundCloud embeds. Before opening a YouTube player, the app checks its current embed and Made for Kids status. It skips and hides videos that cannot be played here. A YouTube API key is required for this check.
 - Automatic YouTube playback waits until more than half of the host player is visible. If a guest changes the track while the host has scrolled away or switched tabs, the host can return to the player to start it.
 - Follow YouTube channels and SoundCloud creators, browse recent uploads, and use local listening history for approximate recommendations.
